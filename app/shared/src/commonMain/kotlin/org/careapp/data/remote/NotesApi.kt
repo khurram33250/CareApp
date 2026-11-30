@@ -26,8 +26,14 @@ data class PostDto(
     val body: String,
 )
 
-// All functions are "suspend": they suspend the coroutine while waiting for the network,
-// without blocking a thread. They throw on failure, and the repository decides what that means.
+/** The server answered "your request is wrong" (4xx). Retrying will never help. */
+class RejectedByServer(val statusCode: Int) :
+    Exception("Server rejected the request with HTTP $statusCode")
+
+// All functions are "suspend": they pause the coroutine while waiting for the network without
+// blocking a thread. Failures are exceptions; the repository decides what each one means:
+//   RejectedByServer -> permanent, mark the note as failed
+//   anything else (offline, timeout, 5xx, 408, 429) -> temporary, retry later
 class NotesApi(private val client: HttpClient) {
     private val baseUrl = "https://jsonplaceholder.typicode.com"
 
@@ -35,27 +41,41 @@ class NotesApi(private val client: HttpClient) {
         client.get("$baseUrl/posts").body<List<PostDto>>().take(3)
 
     suspend fun postNote(note: NoteEntity) {
-        client.post("$baseUrl/posts") {
-            contentType(ContentType.Application.Json)
-            setBody(PostDto(title = note.title, body = note.description))
+        guarded {
+            client.post("$baseUrl/posts") {
+                contentType(ContentType.Application.Json)
+                setBody(PostDto(title = note.title, body = note.description))
+            }
         }
     }
 
-    // Idempotent delete: "404 Not Found" means the note is already gone
+    // Idempotent delete: "404 Not Found" means the note is already gone, which is what we wanted.
     suspend fun deleteNote(id: String) {
         try {
-            client.delete("$baseUrl/posts/$id")
-        } catch (e: ClientRequestException) {
-            if (e.response.status != HttpStatusCode.NotFound) throw e
+            guarded { client.delete("$baseUrl/posts/$id") }
+        } catch (e: RejectedByServer) {
+            if (e.statusCode != HttpStatusCode.NotFound.value) throw e
         }
+    }
+
+    private suspend fun <T> guarded(block: suspend () -> T): T = try {
+        block()
+    } catch (e: ClientRequestException) {
+        val code = e.response.status.value
+        if (code == 408 || code == 429) throw e     // "timeout" and "slow down" are temporary
+        throw RejectedByServer(code)
     }
 }
 
-fun createHttpClient(engine: HttpClientEngine): HttpClient = HttpClient(engine) {
-    expectSuccess = true      // non-2xx responses throw, so the repository treats them as failures
-    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-    install(HttpTimeout) {
-        connectTimeoutMillis = 5_000
-        requestTimeoutMillis = 8_000
+fun createHttpClient(engine: HttpClientEngine, withTimeouts: Boolean = true): HttpClient =
+    HttpClient(engine) {
+        expectSuccess =
+            true      // non-2xx responses throw, so the repository can treat them as failures
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        if (withTimeouts) {
+            install(HttpTimeout) {
+                connectTimeoutMillis = 5_000
+                requestTimeoutMillis = 8_000
+            }
+        }
     }
-}

@@ -9,14 +9,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.careapp.data.database.NoteDao
 import org.careapp.data.database.NoteEntity
-import org.careapp.utils.AppLogger
 import org.careapp.data.remote.NotesApi
+import org.careapp.data.remote.RejectedByServer
+import org.careapp.utils.AppLogger
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
  * Single source of truth: the UI reads ONLY from the local database (Room).
- * Every change is written locally first, then sent to the server when possible.
+ * Every change is written locally first, then sent to the server when possible (outbox pattern).
  *
  * Threading: all functions are "suspend". Room runs its queries on Dispatchers.IO by default and
  * Ktor/OkHttp does its own network threading, so no manual withContext is needed here.
@@ -31,19 +32,19 @@ class NotesRepository(
     // upload the same pending note. Mutex is the coroutine-friendly lock: it suspends, never blocks.
     private val syncLock = Mutex()
 
-    // COLD FLOW from Room (NoteDao.observeAll).
+    // COLD FLOW from Room (see NoteDao.observeAll).
     val notes: Flow<List<NoteEntity>> = dao.observeAll()
 
     // HOT FLOW (SharedFlow): fire-and-forget events such as "2 notes were uploaded".
     // Unlike StateFlow it has no current value and no replay. If nobody is listening, the event is
-    // dropped, which is correct for one-off messages. Emitted counts, never note text.
+    // dropped, which is correct for one-off messages. Only counts are emitted, never note text.
     private val _uploadEvents = MutableSharedFlow<Int>(extraBufferCapacity = 8)
     val uploadEvents: SharedFlow<Int> = _uploadEvents.asSharedFlow()
 
     /** Loads notes from the server. If that fails, shows placeholder notes so the screen is never empty. */
     suspend fun refresh(): Boolean {
         try {
-            // Notes the user deleted must not come back, because the fake server never really deletes them.
+            // Deleted notes must not come back: the fake server never really deletes them.
             val removed = dao.deletedIds().toSet()
             val remote = api.fetchNotes().filter { it.id.toString() !in removed }
             // Server notes use ids 1..3, so they replace the placeholders below.
@@ -83,22 +84,15 @@ class NotesRepository(
         syncPending()
     }
 
-    /** Deletes locally right away, and tells the server now or later. */
+    /** Deletes on the device right away, and tells the server now or later. */
     suspend fun deleteNote(id: String) {
-        val note = dao.find(id) ?: return
-        if (note.synced) {
-            // The server knows this note: keep a hidden marker until the server confirms delete.
-            dao.upsert(note.copy(deleted = true, synced = false))
-            logger.info(TAG, "Note $id deleted locally, server delete pending")
-            syncPending()
-        } else {
-            // It never reached the server, so there is nothing to tell it.
-            dao.remove(id)
-            logger.info(TAG, "Note $id removed (was never uploaded)")
-        }
+        dao.markDeleted(id)             // the server knows it -> hidden tombstone, delete queued
+        dao.removeIfNeverUploaded(id)   // the server never saw it -> just remove it
+        logger.info(TAG, "Note $id deleted on device")
+        syncPending()
     }
 
-    /** Sends all queued changes in order. Stops at the first failure and retries on the next call. */
+    /** Sends all queued changes in order. Network problems stop the run and are retried on the next call. */
     suspend fun syncPending() {
         syncLock.withLock {
             val queue = dao.pending()
@@ -116,11 +110,19 @@ class NotesRepository(
                         uploaded++
                         logger.info(TAG, "Note ${note.id} uploaded")
                     }
+                    // For a delete the tombstone stays, so the next refresh can't bring the note back.
                     dao.markSynced(note.id)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: RejectedByServer) {
+                    // Permanent problem with THIS note: park it and carry on with the next one.
+                    dao.markFailed(note.id)
+                    logger.warn(
+                        TAG,
+                        "Note ${note.id} rejected by server (HTTP ${e.statusCode}), marked as failed"
+                    )
                 } catch (e: Exception) {
-                    // Offline or server error: expected, so "warn" and no stack trace.
+                    // Offline, timeout or server error: expected, so "warn" without a stack trace.
                     logger.warn(TAG, "Sync failed (${e::class.simpleName}), will retry later")
                     break
                 }

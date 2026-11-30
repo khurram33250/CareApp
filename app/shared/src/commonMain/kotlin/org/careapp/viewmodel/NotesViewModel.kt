@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.careapp.data.database.NoteEntity
 import org.careapp.data.repository.NotesRepository
+import kotlin.time.Duration.Companion.milliseconds
 
 class NotesViewModel(private val repo: NotesRepository) : ViewModel() {
 
@@ -33,7 +34,7 @@ class NotesViewModel(private val repo: NotesRepository) : ViewModel() {
             // Every 10 seconds: retry loading and uploading. This is what makes sync automatic.
             // delay() suspends the coroutine without blocking a thread.
             while (true) {
-                delay(10_000)
+                delay(10_000.milliseconds)
                 if (!loaded) loaded = repo.refresh()
                 repo.syncPending()
             }
