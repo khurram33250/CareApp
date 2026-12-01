@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -34,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
@@ -44,18 +44,17 @@ private val Green = Color(0xFF2E7D32)
 private val Amber = Color(0xFFB26A00)
 private val Red = Color(0xFFC62828)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CareApp(
-    vm: NotesViewModel,
+    notesViewModel: NotesViewModel,
     // The Back button is platform-specific, so the Android app passes the real handler in.
     backHandler: @Composable (enabled: Boolean, onBack: () -> Unit) -> Unit = { _, _ -> },
 ) {
     // STATE: the StateFlow becomes Compose state. "WithLifecycle" stops collecting while the app is
     // in the background, which saves battery and work.
-    val notes by vm.notes.collectAsStateWithLifecycle()
+    val notes by notesViewModel.notes.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
-    val snackbar = remember { SnackbarHostState() }
+    val snackBar = remember { SnackbarHostState() }
 
     // On the Add screen, Back returns to the list instead of leaving the app.
     backHandler(adding) { adding = false }
@@ -63,24 +62,27 @@ fun CareApp(
     // EVENTS: collect the SharedFlow once while this screen is shown. Each emission shows a message.
     // collectLatest replaces an old message when a new one arrives.
     LaunchedEffect(Unit) {
-        vm.uploads.collectLatest { count -> snackbar.showSnackbar("$count note(s) synced") }
+        notesViewModel.uploads.collectLatest { count -> snackBar.showSnackbar("$count note(s) synced") }
     }
 
     MaterialTheme {
         Scaffold(
             topBar = { TopAppBar(title = { Text(if (adding) "New note" else "Care notes") }) },
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackBar) },
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
                 if (adding) {
                     AddNoteScreen(
                         onSave = { title, description ->
-                            vm.addNote(title, description); adding = false
+                            notesViewModel.addNote(title, description); adding = false
                         },
                         onCancel = { adding = false },
                     )
                 } else {
-                    NotesScreen(notes, onAdd = { adding = true }, onDelete = { vm.deleteNote(it) })
+                    NotesScreen(
+                        notes,
+                        onAdd = { adding = true },
+                        onDelete = { notesViewModel.deleteNote(it) })
                 }
             }
         }
@@ -181,5 +183,96 @@ private fun AddNoteScreen(onSave: (String, String) -> Unit, onCancel: () -> Unit
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Save") }
         TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun NotesScreenPreview() {
+    val sampleNotes = listOf(
+        NoteEntity(
+            id = "1",
+            title = "Morning medication",
+            description = "Taken with breakfast and water.",
+            createdAt = 0,
+            synced = true,
+            failed = false,
+        ),
+        NoteEntity(
+            id = "2",
+            title = "Blood pressure check",
+            description = "122/78 mmHg after rest.",
+            createdAt = 0,
+            synced = false,
+            failed = false,
+        ),
+        NoteEntity(
+            id = "3",
+            title = "Evening walk",
+            description = "20 minutes around the block.",
+            createdAt = 0,
+            synced = false,
+            failed = true,
+        ),
+    )
+
+    MaterialTheme {
+        Scaffold(
+            topBar = { TopAppBar(title = { Text("Care notes") }) },
+        ) { padding ->
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                NotesScreen(
+                    notes = sampleNotes,
+                    onAdd = {},
+                    onDelete = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun NoteCardPreview() {
+    MaterialTheme {
+        Scaffold(
+            topBar = { TopAppBar(title = { Text("Care notes") }) },
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .padding(16.dp),
+            ) {
+                NoteCard(
+                    note = NoteEntity(
+                        id = "1",
+                        title = "Morning medication",
+                        description = "Taken with breakfast and water.",
+                        createdAt = 0,
+                        synced = true,
+                        failed = false,
+                    ),
+                    onDelete = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AddNoteScreenPreview() {
+    MaterialTheme {
+        Scaffold(
+            topBar = { TopAppBar(title = { Text("New note") }) },
+        ) { padding ->
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                AddNoteScreen(
+                    onSave = { _, _ -> },
+                    onCancel = {},
+                )
+            }
+        }
     }
 }

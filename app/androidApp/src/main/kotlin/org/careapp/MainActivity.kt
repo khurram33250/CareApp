@@ -11,7 +11,7 @@ import org.careapp.viewmodel.NotesViewModel
 
 class MainActivity : ComponentActivity() {
 
-    private val vm: NotesViewModel by viewModels {
+    private val notesViewModel: NotesViewModel by viewModels {
         viewModelFactory {
             initializer { NotesViewModel(createNotesRepository(applicationContext)) }
         }
@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             CareApp(
-                vm,
+                notesViewModel,
                 backHandler = { enabled, onBack ->
                     BackHandler(
                         enabled = enabled,
