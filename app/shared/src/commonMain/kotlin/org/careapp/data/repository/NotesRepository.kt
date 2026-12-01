@@ -16,8 +16,8 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
- * Single source of truth: the UI reads ONLY from the local database (Room).
- * Every change is written locally first, then sent to the server when possible (outbox pattern).
+ * UI reads ONLY from the local database (Room).
+ * Every change is written locally first, then sent to the server when possible.
  *
  * Threading: all functions are "suspend". Room runs its queries on Dispatchers.IO by default and
  * Ktor/OkHttp does its own network threading, so no manual withContext is needed here.

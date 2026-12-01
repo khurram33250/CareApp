@@ -129,7 +129,7 @@ class NotesRepositoryTest {
     )
 
     @Test
-    fun `note added offline stays pending and syncs when the server is back`() = runTest {
+    fun noteAddedOfflineStaysPendingAndSyncsWhenServerIsBack() = runTest {
         server.online = false
         repo.addNote("Title", "Body")
 
@@ -144,7 +144,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `syncing twice never uploads the same note twice`() = runTest {
+    fun syncingTwiceNeverUploadsTheSameNoteTwice() = runTest {
         server.online = false
         repo.addNote("Title", "Body")
         server.online = true
@@ -156,7 +156,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `a rejected note is marked failed and does not block the next one`() = runTest {
+    fun rejectedNoteIsMarkedFailedAndDoesNotBlockTheNextOne() = runTest {
         server.postStatus = HttpStatusCode.BadRequest
         repo.addNote("Bad", "x")
         server.postStatus = HttpStatusCode.Created
@@ -170,7 +170,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `a deleted note is not restored by a refresh and the delete is sent later`() = runTest {
+    fun deletedNoteIsNotRestoredByRefreshAndDeleteIsSentLater() = runTest {
         dao.upsert(NoteEntity("1", "Morning", "Body", 1, synced = true))
         server.online = false
         repo.deleteNote("1")                          // offline: hidden now, server told later
@@ -185,7 +185,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `deleting a note that never reached the server sends nothing`() = runTest {
+    fun deletingNoteThatNeverReachedServerSendsNothing() = runTest {
         server.online = false
         repo.addNote("Title", "Body")
         val id = dao.rows.value.keys.single()
@@ -200,7 +200,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `a delete answered with 404 counts as done`() = runTest {
+    fun deleteAnsweredWith404CountsAsDone() = runTest {
         dao.upsert(NoteEntity("1", "Morning", "Body", 1, synced = true))
         server.deleteStatus = HttpStatusCode.NotFound
 
@@ -213,7 +213,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `failed first load shows placeholders and real notes replace them`() = runTest {
+    fun failedFirstLoadShowsPlaceholdersAndRealNotesReplaceThem() = runTest {
         server.online = false
         assertFalse(repo.refresh())
         assertEquals(3, dao.observeAll().first().size)
@@ -225,7 +225,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `note text is never written to the logs`() = runTest {
+    fun noteTextIsNeverWrittenToLogs() = runTest {
         repo.addNote("Title", "XYZ-SECRET-TEXT")
 
         assertTrue(logger.messages.isNotEmpty())
@@ -233,7 +233,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `notes flow shows waiting first and synced after the upload`() = runTest {
+    fun notesFlowShowsWaitingFirstAndSyncedAfterUpload() = runTest {
         server.online = false
         repo.addNote("Title", "Body")
 
@@ -247,7 +247,7 @@ class NotesRepositoryTest {
     }
 
     @Test
-    fun `an upload event is emitted when notes were synced`() = runTest {
+    fun uploadEventIsEmittedWhenNotesWereSynced() = runTest {
         repo.uploadEvents.test {
             repo.addNote("Title", "Body")
             assertEquals(1, awaitItem())
